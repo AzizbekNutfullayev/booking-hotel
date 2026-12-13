@@ -1,0 +1,39 @@
+# Everything except the Node app and the React front. UNVERIFIED here (no Docker where this was written).
+# If you use pgAdmin with your own PostgreSQL you only need the two Redis services (cache and broker).
+#   docker compose up -d cache broker
+services:
+  cache:                      # P08: the search cache. It may forget.
+    image: redis:8
+    ports: ["6379:6379"]
+    healthcheck: { test: redis-cli ping, interval: 1s, retries: 30 }
+
+  broker:                     # P12c: the message broker. It must not forget: every note is on disk first.
+    image: redis:8
+    command: redis-server --appendonly yes --appendfsync always
+    ports: ["6380:6379"]
+    healthcheck: { test: redis-cli ping, interval: 1s, retries: 30 }
+    volumes: [broker-data:/data]
+
+  db:                         # optional: the hotel database in Docker instead of your own PostgreSQL
+    image: postgres:18
+    profiles: [postgres]
+    environment: { POSTGRES_USER: hotel, POSTGRES_PASSWORD: hotel, POSTGRES_DB: hotel }
+    ports: ["5432:5432"]
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - db-data:/var/lib/postgresql
+
+  payments-db:                # optional, P12b only: a SECOND database that can PREPARE TRANSACTION
+    image: postgres:18
+    profiles: [postgres]
+    command: postgres -c max_prepared_transactions=20
+    environment: { POSTGRES_USER: hotel, POSTGRES_PASSWORD: hotel, POSTGRES_DB: payments }
+    ports: ["5433:5432"]
+    volumes:
+      - ./db/payments.sql:/docker-entrypoint-initdb.d/payments.sql:ro
+      - payments-data:/var/lib/postgresql
+
+volumes:
+  broker-data:
+  db-data:
+  payments-data:

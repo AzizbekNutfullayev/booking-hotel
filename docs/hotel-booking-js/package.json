@@ -1,0 +1,14 @@
+{
+  "name": "hotel-booking",
+  "version": "0.6.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.js",
+    "race": "node src/main.js --race",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

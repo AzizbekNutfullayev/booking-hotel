@@ -1,0 +1,141 @@
+openapi: 3.0.3
+info:
+  title: Hotel booking API
+  version: "1.0"
+  description: Version 1 of the hotel booking app. Three operations.
+servers:
+  - url: http://localhost:5080
+paths:
+  /rooms/available:
+    get:
+      summary: List the rooms that are free for every night of the stay
+      parameters:
+        - { name: checkIn, in: query, required: true, schema: { type: string, format: date }, example: "2026-11-12" }
+        - { name: checkOut, in: query, required: true, schema: { type: string, format: date }, example: "2026-11-14" }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: after, in: query, required: false, description: "The last room number of the previous page", schema: { type: string } }
+      responses:
+        "200":
+          description: One page of free rooms, ordered by room number
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rooms:
+                    type: array
+                    items: { $ref: "#/components/schemas/Room" }
+                  next:
+                    type: string
+                    nullable: true
+                    description: Pass it as "after" to get the next page. null on the last page.
+        "400":
+          description: InvalidDates or InvalidLimit
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /reservations:
+    post:
+      summary: Book a room. A client that got no answer may send the same Idempotency-Key again.
+      parameters:
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string }, description: "Same key + same booking = the first answer again. Same key + different booking = 422." }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BookingRequest" }
+      responses:
+        "201":
+          description: Accepted. The Location header points at the new reservation.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string, example: R101 }
+                  status: { type: string, example: Confirmed }
+        "400":
+          description: InvalidDates, InvalidRequest or InvalidJson
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "402":
+          description: PaymentDeclined (saga mode) - the room was released
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: UnknownRoom
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: Unavailable - the room is taken for at least one of the nights
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: KeyReused - this Idempotency-Key was used for a different booking
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /reservations/{id}:
+    get:
+      summary: Look at one reservation (a guest who wrote in the last 5 seconds reads the primary database)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, example: R101 }
+      responses:
+        "200":
+          description: The reservation. status is Pending, Confirmed or Cancelled.
+        "404":
+          description: NotFound
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    delete:
+      summary: Cancel a reservation
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, example: R101 }
+      responses:
+        "204":
+          description: Cancelled
+        "404":
+          description: NotFound - no such reservation, or it is already cancelled
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /reservations/{id}/special-request:
+    post:
+      summary: Edit the special request from the web or the front-desk tablet (version vector)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [machine, text, vector]
+              properties:
+                machine: { type: string, enum: [web, tablet] }
+                text: { type: string }
+                vector: { type: object, example: { web: 1, tablet: 0 } }
+      responses:
+        "200": { description: "Accepted: the edit is newer than the stored one" }
+        "409": { description: "Clash: neither edit is newer. Both are kept for the front desk." }
+        "422": { description: "Stale: the edit is older than what the server has" }
+  /stats:
+    get:
+      summary: Counters (search queries, cache, email queue, replica fallbacks, outbox, email service)
+      responses:
+        "200": { description: A JSON object of counters }
+  /refund-tasks:
+    get:
+      summary: The front desk's in-tray - refunds the card company refused
+      responses:
+        "200": { description: A list of { reservationId, reason, createdAt } }
+components:
+  schemas:
+    Room:
+      type: object
+      properties:
+        number: { type: string, example: R7 }
+        type: { type: string, example: Standard }
+    BookingRequest:
+      type: object
+      required: [guestName, guestEmail, roomNumber, checkIn, checkOut]
+      properties:
+        guestName: { type: string, example: Maya }
+        guestEmail: { type: string, example: maya@example.com }
+        roomNumber: { type: string, example: R7 }
+        checkIn: { type: string, format: date, example: "2026-11-12" }
+        checkOut: { type: string, format: date, example: "2026-11-14" }
+    Error:
+      type: object
+      properties:
+        error: { type: string, example: Unavailable }
+        message: { type: string }

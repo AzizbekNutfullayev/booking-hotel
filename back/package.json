@@ -1,0 +1,22 @@
+{
+  "name": "hotel-booking-back",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.js",
+    "race": "node src/main.js --race",
+    "test": "node --test",
+    "card": "node ../card-company/server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "config": "^5.0.1",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "pg": "^8.23.1",
+    "redis": "^6.4.0"
+  }
+}
